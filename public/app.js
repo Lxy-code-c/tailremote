@@ -1,7 +1,7 @@
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const state = { data: null, view: 'machines', q: '', online: 'all', os: 'all', sort: 'name', favOnly: false, selected: new Set(), scanDevice: null, scanPorts: new Set([22, 80, 443, 445, 3389, 8080]), drawerId: null };
+const state = { data: null, view: 'machines', q: '', online: 'all', os: 'all', sort: 'name', favOnly: false, selected: new Set(), scanDevice: null, scanPorts: new Set([22, 80, 443, 445, 3389, 8080]), drawerId: null, files: { root: 0, path: '', loaded: false } };
 
 const OS = { macOS: ['', 'M'], windows: ['', 'W'], linux: ['', 'L'], iOS: ['', 'i'], android: ['', 'A'], freebsd: ['', 'F'] };
 const osIcon = (os) => OS[os]?.[1] || '▣';
@@ -336,14 +336,53 @@ function renderSettings() {
 }
 
 $$('#nav .nav-item').forEach((b) => b.onclick = () => switchView(b.dataset.view));
+
+async function loadFiles(reset = false) {
+  if (reset) { state.files.path = ''; state.files.loaded = false; }
+  try {
+    const qs = new URLSearchParams({ root: String(state.files.root), path: state.files.path });
+    const data = await api('/api/files?' + qs);
+    state.files.loaded = true;
+    const roots = data.roots || [];
+    const sel = $('#fileRoot');
+    if (sel.options.length !== roots.length) {
+      sel.innerHTML = roots.map((r, i) => `<option value="${i}">${esc(r)}</option>`).join('');
+    }
+    sel.value = String(state.files.root);
+    $('#filePath').textContent = '/' + (data.path || '');
+    const rows = data.entries || [];
+    $('#fileInfo').textContent = `${rows.length} 项 · 只读`;
+    if (!rows.length) { $('#fileRows').innerHTML = '<tr><td colspan="4"><div class="empty">这个目录是空的。</div></td></tr>'; return; }
+    $('#fileRows').innerHTML = rows.map((f) => {
+      const name = esc(f.name);
+      const href = `/api/files?root=${state.files.root}&path=${encodeURIComponent((state.files.path ? state.files.path + '/' : '') + f.name)}`;
+      return `<tr class="file-row" data-name="${name}" data-dir="${f.dir ? '1' : '0'}">
+        <td><span class="file-ico">${f.dir ? '▸' : '·'}</span>${f.dir ? `<button class="linklike">${name}</button>` : `<a href="${href}">${name}</a>`}</td>
+        <td>${f.dir ? '目录' : '文件'}</td><td>${f.dir ? '—' : humanBytes(f.size)}</td><td>${esc(f.mtime || '')}</td></tr>`;
+    }).join('');
+    $$('#fileRows .file-row').forEach((tr) => tr.onclick = (e) => {
+      if (tr.dataset.dir !== '1' || e.target.closest('a')) return;
+      state.files.path = (state.files.path ? state.files.path + '/' : '') + tr.dataset.name;
+      loadFiles();
+    });
+  } catch (e) {
+    $('#fileRows').innerHTML = `<tr><td colspan="4"><div class="empty"><b>无法读取文件</b>${esc(e.message)}<br><span class="hint">启动时加 <code>-files "D:/共享,/Users/me/Public"</code> 配置只读根目录。</span></div></td></tr>`;
+    $('#fileInfo').textContent = '未启用或读取失败';
+  }
+}
+$('#fileRoot').onchange = (e) => { state.files.root = Number(e.target.value); loadFiles(true); };
+$('#fileUp').onclick = () => { const p = state.files.path; state.files.path = p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : ''; loadFiles(); };
+$('#fileRefresh').onclick = () => loadFiles();
+
 function switchView(v) {
   state.view = v;
   $('.sidebar').classList.remove('open');
   $$('#nav .nav-item').forEach((x) => x.classList.toggle('active', x.dataset.view === v));
   $$('.view').forEach((x) => x.classList.toggle('active', x.id === 'view-' + v));
-  const names = { machines: ['Machines', '全部设备'], services: ['服务雷达', '端口探测'], topology: ['Topology', '拓扑视图'], activity: ['Activity', '本机记录'], settings: ['Settings', '设置'] };
+  const names = { machines: ['Machines', '全部设备'], services: ['服务雷达', '端口探测'], files: ['Files', '只读文件'], topology: ['Topology', '拓扑视图'], activity: ['Activity', '本机记录'], settings: ['Settings', '设置'] };
   $('#crumbRoot').textContent = names[v][0]; $('#crumbSub').textContent = names[v][1];
   if (v === 'topology') renderTopology();
+  if (v === 'files') loadFiles();
 }
 $('#search').oninput = (e) => { state.q = e.target.value; renderRows(); };
 $('#stateSeg').onclick = (e) => {

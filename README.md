@@ -1,6 +1,6 @@
 # TailRemote
 
-**真实的 Tailscale 节点 + 远程控制台。** 它直接使用官方 [`tailscale/tailscale`](https://github.com/tailscale/tailscale) 源码里的 `tsnet` 与 `LocalAPI` 加入/读取 tailnet，在同一个 Go 进程里提供设备总览、VNC 远程桌面、RDP 连接文件、Wake-on-LAN 远程开机、端口探测与 HTTP 服务直达。
+**真实的 Tailscale 节点 + 远程控制台。** 它直接使用官方 [`tailscale/tailscale`](https://github.com/tailscale/tailscale) 源码里的 `tsnet` 与 `LocalAPI` 加入/读取 tailnet，在同一个 Go 进程里提供设备总览、VNC 远程桌面、RDP 连接文件、Wake-on-LAN 远程开机、端口探测、只读文件浏览、全程活动记录与 HTTP 服务直达。
 
 没有演示数据。没有模拟设备。没有假连接。没有 tailnet 时，页面会明确告诉你失败原因。
 
@@ -8,13 +8,13 @@
 
 > 上图是首次运行、尚未登录时的真实界面：0 台设备、明确提示后端状态，不塞任何假数据。登录真实 tailnet 后才会出现设备。
 
-[![Go](https://img.shields.io/badge/Go-1.25.1-00ADD8)](https://go.dev) [![Tailscale](https://img.shields.io/badge/tailscale.com-v1.88.4-black)](https://github.com/tailscale/tailscale)
+[![Go](https://img.shields.io/badge/Go-1.27.4-00ADD8)](https://go.dev) [![Tailscale](https://img.shields.io/badge/tailscale.com-v1.106.5-black)](https://github.com/tailscale/tailscale)
 
 ## 它到底是什么
 
 Tailscale 由两部分组成：开源客户端 + 闭源协调服务器（control plane）。本仓库**不假装重写控制面**，而是：
 
-- 以 `tailscale.com v1.88.4` 为依赖，复用官方 NAT 穿透、WireGuard、DERP、MagicDNS、ACL 与 `tsnet`；
+- 以 `tailscale.com v1.106.5` 为依赖，复用官方 NAT 穿透、WireGuard、DERP、MagicDNS、ACL 与 `tsnet`；
 - 用 `tsnet` 让本程序自己成为一个真实 tailnet 节点，或用 `LocalAPI` 接管本机已登录的 `tailscaled`；
 - 在真实节点之上，增加官方客户端没有集中提供的远程运维能力。
 
@@ -24,6 +24,7 @@ Tailscale 由两部分组成：开源客户端 + 闭源协调服务器（control
 
 | 能力 | 真实性 | 说明 |
 | --- | --- | --- |
+| 只读文件 | 真实 | `-files` 配置根目录，逐段拒绝符号链接与 `..`，单文件 20 MB；无写入/上传 |
 | 设备总览 | 真实 | 读取 `ipnstate.Status`：在线、OS、IPv4/IPv6、直连/DERP、流量、密钥到期、标签 |
 | VNC 远程桌面 | 真实 | 浏览器内嵌 noVNC，经本程序 WebSocket 代理到目标 tailnet IP 的 5900–5999；tsnet 模式走用户态拨号器 |
 | RDP 远程桌面 | 真实 | 生成原生 `.rdp` 文件，交给 Windows `mstsc`，支持预填用户名与端口 |
@@ -31,7 +32,22 @@ Tailscale 由两部分组成：开源客户端 + 闭源协调服务器（control
 | 访问设备服务 | 真实 | 对 80/3000/5000/8000/8080 开放端口给出 `http://IP:端口` 直达链接 |
 | 端口探测 | 真实 | TCP 连接 14 个白名单端口，单次最多 12 个，4 路并发；tsnet 模式经 `tsnet.Dial` |
 | 收藏/备注/MAC | 本地 | JSON 原子写入，仅保存在运行本程序的机器 |
+| 活动记录 | 本地 | 探测、WoL、RDP、文件下载、备注全部记录，环形保留 80 条 |
 | 登录 | 真实 | `tsnet` 模式输出 Tailscale `AuthURL`；本机模式沿用已登录的 tailscaled |
+
+## 只读文件浏览
+
+启动时用 `-files` 指定一个或多个根目录，逗号分隔：
+
+```bash
+./tailremote -addr 127.0.0.1:3290 -files "D:/共享/只读资料,/Users/me/Public"
+```
+
+页面左侧会出现 **文件** 视图：选根目录、进子目录、点文件名直接下载。没有配置 `-files` 时接口返回 404，不会暴露本机任意路径。
+
+![只读文件](docs/screenshot-files.png)
+
+边界：绝对路径与 `..` 拒绝、逐段拒绝符号链接、只读、单文件 20 MB、目录最多 500 项。文件响应强制 `application/octet-stream` + `Content-Disposition: attachment` + `nosniff`。
 
 ## 两种运行模式
 
@@ -57,7 +73,7 @@ TS_AUTHKEY=tskey-auth-xxxx tailremote -tsnet -hostname tailremote -state data/ts
 
 ## 快速开始
 
-需要 Go 1.25.1（`go.mod` 的要求；低版本可用 `GOTOOLCHAIN=go1.25.1` 自动拉工具链）。
+需要 Go 1.27.4（`GOTOOLCHAIN=auto` 会自动拉对应工具链）。
 
 ```bash
 git clone https://github.com/Lxy-code-c/tailremote.git
@@ -90,6 +106,7 @@ go build -trimpath -ldflags="-s -w" -o tailremote .
 - 端口白名单：22、23、53、80、443、445、3000、3389、5000、5900、8000、8080、8443、9100；单次 ≤12。
 - VNC 仅允许 5900–5999。
 - 不执行 shell、不调用 nmap、不写入目标设备。
+- 文件接口只读：根目录白名单、拒绝符号链接与路径穿越、单文件 20 MB。
 - CSP、`X-Frame-Options: DENY`、`nosniff`、同源限制；令牌 Cookie 为 HttpOnly + SameSite=Strict。
 - WoL 是二层广播：云主机/跨网段无法直接广播到家庭 LAN，需要目标侧有常开中继或同网段机器。
 
@@ -106,17 +123,18 @@ go build -trimpath -ldflags="-s -w" -o tailremote .
 | POST | `/api/device/{id}/probe` | 探测白名单端口 |
 | POST | `/api/device/{id}/wol` | 发送魔术包，`?wait=1` 等待上线 |
 | GET | `/api/device/{id}/rdp` | 下载 `.rdp` |
+| GET | `/api/files?root=&path=` | 列目录；文件路径返回只读下载 |
 | GET | `/ws/vnc/{id}?port=5900` | VNC WebSocket 代理 |
 
 ## 构建与测试
 
 ```bash
 make test        # 状态解析、魔术包、私网判定、端口校验、令牌网关
-make dist        # 当前平台 + Windows/Linux ARM64/macOS ARM64
+make dist        # Windows/Linux/macOS 双架构六个平台
 make smoke       # 启动进程并检查 health/overview
 ```
 
-已验证：`go test ./...` 全部通过；Windows amd64、Linux arm64、macOS arm64 交叉编译成功。
+已验证：`go test ./...` 全部通过；Windows amd64/arm64、Linux amd64/arm64、macOS amd64/arm64 交叉编译成功。
 
 ## 已知限制
 
@@ -128,3 +146,9 @@ make smoke       # 启动进程并检查 health/overview
 ## 许可证
 
 本仓库新增代码 MIT。`LICENSE-TAILSCALE` 为 Tailscale 客户端 BSD-3-Clause；`public/NOVNC-LICENSE.txt` 为 noVNC (MPL-2.0)。再分发时请保留。
+
+## 与 Tailnet Gateway 的关系
+
+本项目 v1.1.0 已合并原 `tailnet-gateway` 的只读文件与活动审计能力，作为唯一的 Tailscale 扩展主线继续维护。`tailnet-gateway` 仓库已归档，不再单独发版。
+
+保留的能力：设备总览、VNC、RDP、WoL、端口探测、服务直达、文件浏览、活动记录、令牌网关。

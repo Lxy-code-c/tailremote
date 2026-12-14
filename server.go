@@ -25,10 +25,11 @@ type Server struct {
 	source *Source
 	token  string
 	secure bool
+	files  []string
 }
 
-func newServer(src *Source, token string, secure bool) *Server {
-	return &Server{source: src, token: token, secure: secure}
+func newServer(src *Source, token string, secure bool, files []string) *Server {
+	return &Server{source: src, token: token, secure: secure, files: files}
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {
@@ -87,6 +88,7 @@ func (s *Server) routes() http.Handler {
 		acts := nonNilActivity(st.Activity)
 		writeJSON(w, 200, map[string]any{"activity": acts})
 	})
+	mux.HandleFunc("/api/files", s.handleFiles)
 	mux.HandleFunc("/api/device/", s.handleDevice)
 	mux.HandleFunc("/ws/vnc/", s.handleVNC)
 	mux.Handle("/", s.static())

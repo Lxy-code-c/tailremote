@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -26,15 +27,20 @@ var (
 	controlURL   = flag.String("control-url", "", "可选的协调服务器（Headscale 兼容地址），留空用 Tailscale 官方")
 	token        = flag.String("token", "", "暴露到 tailnet 时的访问令牌，留空表示信任 tailnet")
 	secureCookie = flag.Bool("secure-cookie", false, "通过 HTTPS 反代访问时给令牌 Cookie 加 Secure")
+	filesFlag    = flag.String("files", "", "只读文件根目录，多个用逗号分隔；留空禁用文件浏览")
 	verFlag      = flag.Bool("version", false, "打印版本")
 )
 
-const appVersion = "1.0.0"
+const appVersion = "1.1.0"
 
 func main() {
 	flag.Parse()
+	fileRoots, err := parseFileRoots(*filesFlag)
+	if err != nil {
+		log.Fatalf("文件根目录无效：%v", err)
+	}
 	if *verFlag {
-		fmt.Printf("TailRemote %s (tailscale.com/tsnet v1.88.4)\n", appVersion)
+		fmt.Printf("TailRemote %s (tailscale.com/tsnet v1.106.5)\n", appVersion)
 		return
 	}
 	if err := initStore(*storeFile); err != nil {
@@ -53,7 +59,6 @@ func main() {
 	var src *Source
 	var ln net.Listener
 	var ts *tsnet.Server
-	var err error
 
 	if mode == "tsnet" {
 		log.Printf("启动 tsnet 节点 hostname=%q dir=%q", *hostname, *stateDir)
@@ -72,7 +77,7 @@ func main() {
 				return
 			}
 			log.Printf("tailnet 控制台已开放：http://%s/（分配 IP 见 /api/overview）", *hostname)
-			if e := http.Serve(l, newServer(src, *token, *secureCookie).routes()); e != nil {
+			if e := http.Serve(l, newServer(src, *token, *secureCookie, fileRoots).routes()); e != nil {
 				log.Printf("tailnet serve: %v", e)
 			}
 		}()
@@ -90,7 +95,7 @@ func main() {
 		src = newLocalSource()
 	}
 
-	handler := newServer(src, *token, *secureCookie).routes()
+	handler := newServer(src, *token, *secureCookie, fileRoots).routes()
 	ln, err = net.Listen("tcp", *addr)
 	if err != nil {
 		log.Fatalf("监听 %s 失败：%v", *addr, err)
@@ -112,4 +117,36 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+}
+
+// parseFileRoots 校验并解析只读文件根目录；必须是已存在的目录，统一成绝对路径。
+func parseFileRoots(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			return nil, err
+		}
+		real, err := filepath.EvalSymlinks(abs)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
+		info, err := os.Stat(real)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
+		}
+		if !info.IsDir() {
+			return nil, fmt.Errorf("%s 不是目录", p)
+		}
+		out = append(out, real)
+	}
+	return out, nil
 }

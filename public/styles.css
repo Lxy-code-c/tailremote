@@ -182,3 +182,14 @@ input[type=checkbox]{accent-color:var(--brand)}
   .top-actions{width:100%;flex-wrap:wrap}.search{flex:1;min-width:120px}
   .drawer{width:100%;max-width:100%}.drawer-body{padding:14px}
 }
+
+.file-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line2);font-size:12px}
+.file-bar label{display:flex;gap:6px;align-items:center;color:var(--muted)}
+.file-bar select{max-width:280px;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:7px;padding:6px 8px}
+.file-path{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:120px}
+.files-table td:first-child{font-weight:500}.file-ico{display:inline-block;width:18px;color:var(--dim)}
+.linklike{background:none;border:0;color:var(--text);font:inherit;cursor:pointer;padding:0;text-align:left}
+.linklike:hover{color:var(--accent)}
+.files-table a{color:var(--accent);text-decoration:none}.files-table a:hover{text-decoration:underline}
+.files-table .file-row{cursor:default}.files-table .file-row[data-dir="1"]{cursor:pointer}
+.pill{font-size:10.5px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:4px 9px;background:var(--panel2)}
