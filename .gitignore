@@ -1,0 +1,6 @@
+data/
+dist/
+tailremote
+tailremote.exe
+*.log
+.DS_Store
