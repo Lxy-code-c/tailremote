@@ -8,6 +8,7 @@ import (
 	"net"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -50,9 +51,9 @@ func validatePorts(ports []int) ([]int, error) {
 	return out, nil
 }
 
-func probePort(ip string, port int, timeout time.Duration) map[string]any {
+func probePort(ctx context.Context, dial dialFunc, ip string, port int, timeout time.Duration) map[string]any {
 	start := time.Now()
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), timeout)
+	conn, err := dial(ctx, net.JoinHostPort(ip, strconv.Itoa(port)), timeout)
 	res := map[string]any{"ip": ip, "port": port, "service": portNames[port], "ms": time.Since(start).Milliseconds(), "open": err == nil}
 	if err != nil {
 		res["error"] = err.Error()
@@ -87,14 +88,27 @@ func probePort(ip string, port int, timeout time.Duration) map[string]any {
 	return res
 }
 
-func probeDevice(ip string, ports []int) ([]map[string]any, error) {
+func probeDevice(ctx context.Context, dial dialFunc, ip string, ports []int) ([]map[string]any, error) {
 	if !isTailnetIP(ip) {
 		return nil, errors.New("目标不是 Tailscale/私有网段，拒绝探测")
 	}
-	var out []map[string]any
-	for _, p := range ports {
-		out = append(out, probePort(ip, p, 1200*time.Millisecond))
+	out := make([]map[string]any, len(ports))
+	limit := 4
+	if len(ports) < limit {
+		limit = len(ports)
 	}
+	sem := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	for i, p := range ports {
+		wg.Add(1)
+		go func(i, p int) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			out[i] = probePort(ctx, dial, ip, p, 1200*time.Millisecond)
+		}(i, p)
+	}
+	wg.Wait()
 	return out, nil
 }
 
@@ -146,13 +160,13 @@ func sendWOL(mac, targetIP string) error {
 	return firstErr
 }
 
-func waitReachable(ctx context.Context, ip string, port int, timeout time.Duration) (bool, int) {
+func waitReachable(ctx context.Context, dial dialFunc, ip string, port int, timeout time.Duration) (bool, int) {
 	start := time.Now()
 	deadline := start.Add(timeout)
 	ticker := time.NewTicker(3 * time.Second)
 	defer ticker.Stop()
 	for {
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), 1200*time.Millisecond)
+		conn, err := dial(ctx, net.JoinHostPort(ip, strconv.Itoa(port)), 1200*time.Millisecond)
 		if err == nil {
 			conn.Close()
 			return true, int(time.Since(start).Seconds())

@@ -82,6 +82,11 @@ func (s *Server) routes() http.Handler {
 		w.Header().Set("content-disposition", fmt.Sprintf(`attachment; filename="tailremote-%d.json"`, time.Now().Unix()))
 		_ = json.NewEncoder(w).Encode(ov)
 	})
+	mux.HandleFunc("/api/activity", func(w http.ResponseWriter, r *http.Request) {
+		st := currentStore()
+		acts := nonNilActivity(st.Activity)
+		writeJSON(w, 200, map[string]any{"activity": acts})
+	})
 	mux.HandleFunc("/api/device/", s.handleDevice)
 	mux.HandleFunc("/ws/vnc/", s.handleVNC)
 	mux.Handle("/", s.static())
@@ -234,7 +239,7 @@ func (s *Server) handleDevice(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, 422, map[string]any{"error": "设备没有 IP"})
 			return
 		}
-		results, err := probeDevice(ip, ports)
+		results, err := probeDevice(r.Context(), s.source.dial, ip, ports)
 		if err != nil {
 			writeJSON(w, 422, map[string]any{"error": err.Error()})
 			return
@@ -288,7 +293,7 @@ func (s *Server) handleDevice(w http.ResponseWriter, r *http.Request) {
 		wait := r.URL.Query().Get("wait") == "1"
 		reachable, secs := false, 0
 		if wait && dev.IPv4 != "" {
-			reachable, secs = waitReachable(r.Context(), dev.IPv4, port, time.Duration(timeout)*time.Second)
+			reachable, secs = waitReachable(r.Context(), s.source.dial, dev.IPv4, port, time.Duration(timeout)*time.Second)
 		}
 		addActivity("wol", dev.Name, fmt.Sprintf("发送魔术包 MAC=%s，等待端口 %d：%v", maskMAC(mac), port, reachable))
 		writeJSON(w, 200, map[string]any{"ok": true, "sent": true, "reachable": reachable, "waitedSeconds": secs, "port": port})
@@ -359,7 +364,7 @@ func (s *Server) handleVNC(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "target not in tailnet", 422)
 		return
 	}
-	target, err := net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), 5*time.Second)
+	target, err := s.source.dial(r.Context(), net.JoinHostPort(ip, strconv.Itoa(port)), 5*time.Second)
 	if err != nil {
 		http.Error(w, "VNC connect failed: "+err.Error(), 502)
 		return

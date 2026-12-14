@@ -115,9 +115,12 @@ type rawPeer struct {
 	PrimaryRoutes []string `json:"PrimaryRoutes"`
 }
 
+type dialFunc func(context.Context, string, time.Duration) (net.Conn, error)
+
 type Source struct {
 	mu           sync.RWMutex
 	lc           *local.Client
+	ts           *tsnet.Server
 	mode         string
 	errMsg       string
 	tailnet      string
@@ -131,7 +134,21 @@ func newLocalSource() *Source {
 }
 
 func newTSNetSource(s *tsnet.Server, lc *local.Client) *Source {
-	return &Source{lc: lc, mode: "tsnet"}
+	return &Source{lc: lc, ts: s, mode: "tsnet"}
+}
+
+// dial 在 tsnet 模式下必须走 tsnet 的用户态网络，否则宿主机没有 tailnet 路由，
+// 直接 net.Dial 会连到公网或失败。local 模式则交给宿主机 tailscaled 创建的接口。
+func (s *Source) dial(ctx context.Context, address string, timeout time.Duration) (net.Conn, error) {
+	s.mu.RLock()
+	ts := s.ts
+	s.mu.RUnlock()
+	if ts == nil {
+		return net.DialTimeout("tcp", address, timeout)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	return ts.Dial(ctx, "tcp", address)
 }
 
 func marshalStatus(st *ipnstate.Status) (*rawStatus, error) {
