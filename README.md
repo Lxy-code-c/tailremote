@@ -1,3 +1,5 @@
+> **已被源码级分支取代：** 新主线是 [Lxy-code-c/tailscale-ext](https://github.com/Lxy-code-c/tailscale-ext)，直接基于官方 `tailscale/tailscale v1.106.5` 源码新增 `cmd/tnext`，上游零改动。本仓库 v1.1.0 保留为历史实现，不再单独发版。
+
 # TailRemote
 
 **真实的 Tailscale 节点 + 远程控制台。** 它直接使用官方 [`tailscale/tailscale`](https://github.com/tailscale/tailscale) 源码里的 `tsnet` 与 `LocalAPI` 加入/读取 tailnet，在同一个 Go 进程里提供设备总览、VNC 远程桌面、RDP 连接文件、Wake-on-LAN 远程开机、端口探测、只读文件浏览、全程活动记录与 HTTP 服务直达。
